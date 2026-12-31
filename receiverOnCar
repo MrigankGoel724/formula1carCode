@@ -1,0 +1,115 @@
+//this is the Arduino and NRF transceiver module on the RC car itself, reading remote values and adjust motors/servos to drive the car
+
+#include <SPI.h>
+#include <nRF24L01.h>
+#include <RF24.h>
+
+RF24 radio(9, 10);  //to pick up signal
+const uint64_t address = 0xE8E8F0F0E1LL;
+
+struct ControlData {
+  uint8_t throttle;
+  int8_t steering;
+  bool driftLeft;
+  bool driftRight;
+  bool kill;
+};
+
+ControlData data;
+const int ENA = 5;   // left motor speed
+const int IN1 = 8;
+const int IN2 = 7;
+
+const int ENB = 6;   // right motor speed
+const int IN3 = 4;
+const int IN4 = 2;
+
+
+//pink mapping
+void setup() {
+  Serial.begin(9600);  /
+  
+  pinMode(ENA, OUTPUT);
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+  pinMode(ENB, OUTPUT);
+  pinMode(IN3, OUTPUT);
+  pinMode(IN4, OUTPUT);
+
+  digitalWrite(IN1, HIGH);
+  digitalWrite(IN2, LOW);
+  digitalWrite(IN3, HIGH);
+  digitalWrite(IN4, LOW);
+
+  // start reading for signal from another transceiver on the above address
+  radio.begin();
+  radio.openReadingPipe(1, address);
+  radio.setPALevel(RF24_PA_LOW);
+  radio.startListening();
+  
+  Serial.println("Receiver started!");
+}
+
+void loop() {
+  if (!radio.available()) {
+    Serial.println("No data available");
+    delay(100);
+    return;
+  }
+
+  radio.read(&data, sizeof(data));
+
+  // display values on computer to see if signal is going through (telemetry)
+  Serial.print("Throttle: ");
+  Serial.print(data.throttle);
+  Serial.print(" | Steering: ");
+  Serial.print(data.steering);
+  Serial.print(" | DriftL: ");
+  Serial.print(data.driftLeft);
+  Serial.print(" | DriftR: ");
+  Serial.print(data.driftRight);
+  Serial.print(" | Kill: ");
+  Serial.println(data.kill);
+
+  // kill switch to quit motors if I can't get to the computer and something's going wrong
+  if (data.kill) {
+    Serial.println("KILL SWITCH ACTIVATED");
+    analogWrite(ENA, 0);
+    analogWrite(ENB, 0);
+    return;
+  }
+
+  int base = data.throttle;
+  int steer = data.steering;
+//offsets
+const int ltrim = -100;
+const int rtrim = 0;
+
+
+  int leftSpeed  = base + steer + ltrim;
+  int rightSpeed = base - steer + rtrim;
+
+  // car drifting code 
+  if (data.driftLeft) {
+    leftSpeed = base * 0.2;
+    rightSpeed = base;
+  }
+
+  if (data.driftRight) {
+    leftSpeed = base;
+    rightSpeed = base * 0.2;
+  }
+
+  // makes sure speeds dont go out of bounds
+  leftSpeed  = constrain(leftSpeed,  0, 255);
+  rightSpeed = constrain(rightSpeed, 0, 255);
+
+  // print telemetry to serial to see whats happening
+  Serial.print("LeftSpeed: ");
+  Serial.print(leftSpeed);
+  Serial.print(" | RightSpeed: ");
+  Serial.println(rightSpeed);
+
+  analogWrite(ENA, leftSpeed);
+  analogWrite(ENB, rightSpeed);
+}

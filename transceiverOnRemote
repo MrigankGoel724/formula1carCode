@@ -1,0 +1,73 @@
+//this is the Arduino Nano and NRF transceiver on the remote, reading user inputs and sending it over to the car module
+
+#include <SPI.h>
+#include <nRF24L01.h>
+#include <RF24.h>
+
+//transceiver signal address
+RF24 radio(9, 10);
+const uint64_t address = 0xE8E8F0F0E1LL;
+
+//all of the control
+struct ControlData {
+  uint8_t throttle;
+  int8_t steering;
+  bool driftLeft;
+  bool driftRight;
+  bool kill;
+};
+
+//pin mapping
+ControlData data;
+const int POT_PIN = A0;
+const int JOY_X_PIN = A1;
+const int DRIFT_L_PIN = 2;
+const int DRIFT_R_PIN = 3;
+const int KILL_PIN = 4;
+
+void setup() {
+  Serial.begin(9600);  // ADD THIS
+  
+  pinMode(DRIFT_L_PIN, INPUT_PULLUP);
+  pinMode(DRIFT_R_PIN, INPUT_PULLUP);
+  pinMode(KILL_PIN, INPUT_PULLUP);
+
+  radio.begin();
+  radio.openWritingPipe(address);
+  radio.setPALevel(RF24_PA_LOW);
+  radio.stopListening();
+  
+  Serial.println("Transmitter started!");
+}
+
+void loop() {
+  int pot = analogRead(POT_PIN);        // potentiometer for speed (didn't make it the y-axis of joystick due to stick drift + mixed signals. creating a deadzone in the joystick caused further issues in speeding up/slowing down)
+  int joyX = analogRead(JOY_X_PIN);     // joystick (x-axis) for steering
+
+  data.throttle = map(pot, 0, 1023, 0, 255);
+  data.steering = map(joyX, 0, 1023, -127, 127);
+
+  data.driftLeft  = !digitalRead(DRIFT_L_PIN);
+  data.driftRight = !digitalRead(DRIFT_R_PIN);
+  data.kill       = !digitalRead(KILL_PIN);
+
+  // telemetry
+  Serial.print("Pot: ");
+  Serial.print(pot);
+  Serial.print(" | JoyX: ");
+  Serial.print(joyX);
+  Serial.print(" | Throttle: ");
+  Serial.print(data.throttle);
+  Serial.print(" | Steering: ");
+  Serial.print(data.steering);
+  Serial.print(" | DriftL: ");
+  Serial.print(data.driftLeft);
+  Serial.print(" | DriftR: ");
+  Serial.print(data.driftRight);
+  Serial.print(" | Kill: ");
+  Serial.println(data.kill);
+
+  //send over the input to other transceiver
+  radio.write(&data, sizeof(data));
+  delay(20); // don't want to clutter signal, slight delay for smooth operation
+}
